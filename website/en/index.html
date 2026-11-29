@@ -8,7 +8,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>scx-terminal — A cross-platform terminal, back to native</title>
-  <meta name="description" content="A cross-platform terminal built on Tauri v2 + Rust + Vue 3. WebGL rendering, local/SSH/Mosh sessions, SFTP and port forwarding — lightweight and native." />
+  <meta name="description" content="A cross-platform terminal built on Tauri v2 + Rust + Vue 3. WebGL rendering, local/SSH/Mosh sessions, SFTP, port forwarding, workflows and server monitoring — lightweight and native." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet" />
@@ -54,7 +54,7 @@
       <div class="hero__grid" aria-hidden="true"></div>
 
       <p class="hero__eyebrow reveal">
-        <span class="tag">v0.2.3</span> Rebuilt from Tabby · fully rewritten architecture
+        <span class="tag">v0.2.8</span> Rebuilt from Tabby · fully rewritten architecture
       </p>
 
       <h1 class="hero__title">
@@ -93,11 +93,13 @@
         <span>TAURI V2</span><i>◆</i><span>RUST</span><i>◆</i><span>VUE 3</span><i>◆</i>
         <span>XTERM.JS · WEBGL</span><i>◆</i><span>PTY</span><i>◆</i><span>SFTP</span><i>◆</i>
         <span>PORT FORWARDING</span><i>◆</i><span>MOSH</span><i>◆</i><span>SSH</span><i>◆</i>
+        <span>WORKFLOWS · YAML</span><i>◆</i><span>MONITORING</span><i>◆</i><span>SPLIT PANES</span><i>◆</i>
         <span>PINIA</span><i>◆</i><span>RXJS</span><i>◆</i><span>GSAP</span><i>◆</i>
         <!-- duplicated for a seamless loop -->
         <span>TAURI V2</span><i>◆</i><span>RUST</span><i>◆</i><span>VUE 3</span><i>◆</i>
         <span>XTERM.JS · WEBGL</span><i>◆</i><span>PTY</span><i>◆</i><span>SFTP</span><i>◆</i>
         <span>PORT FORWARDING</span><i>◆</i><span>MOSH</span><i>◆</i><span>SSH</span><i>◆</i>
+        <span>WORKFLOWS · YAML</span><i>◆</i><span>MONITORING</span><i>◆</i><span>SPLIT PANES</span><i>◆</i>
         <span>PINIA</span><i>◆</i><span>RXJS</span><i>◆</i><span>GSAP</span><i>◆</i>
       </div>
     </section>
@@ -118,13 +120,31 @@
         <article class="cell reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>Local / SSH / Mosh</h3>
-          <p>A unified session factory creates sessions from profiles — local shell, remote SSH, or Mosh on flaky networks.</p>
+          <p>A unified session factory creates sessions from profiles — local shell, remote SSH, or Mosh on flaky networks. SSH supports multi-hop jump host (ProxyJump) chains.</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>Nested split panes</h3>
+          <p>Split any pane right or down, as deep as you like. New panes inherit the current working directory — many sessions, one screen.</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>SSH server monitoring</h3>
+          <p>Open the monitor panel on any Linux server: CPU, memory, disks, network and processes sampled and charted in real time.</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>Workflows</h3>
+          <p>Chain quick commands and inline commands into steps, with wait-for-output, output capture and mid-run cancel. A built-in catalog ships in the box; import and export as YAML.</p>
         </article>
 
         <article class="cell reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>SFTP transfers</h3>
-          <p>Browse and transfer files inside remote sessions. No extra client needed.</p>
+          <p>A file panel beside your SSH session follows the current path, with drag-and-drop upload and download. The transfer center queues everything with pause, retry and resumable transfers.</p>
         </article>
 
         <article class="cell reveal" data-tilt>
@@ -133,10 +153,22 @@
           <p>Visual rule management — local, remote and dynamic forwarding in one place.</p>
         </article>
 
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>Suggestions</h3>
+          <p>Suggestions pop up as you type — shell history, quick commands, file paths and workflows. Tab to complete, Enter to run.</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>Backup · cloud sync</h3>
+          <p>Export config and SSH credentials as a single passphrase-encrypted file, or push it to S3-compatible storage and move between devices.</p>
+        </article>
+
         <article class="cell cell--wide reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>Command palette + native integration</h3>
-          <p>Hit ⌘K for the command palette. Notifications, clipboard and in-app auto-updates all flow through official Tauri plugins.</p>
+          <p>Hit ⌘K for the command palette. Notifications, clipboard and in-app auto-updates all flow through official Tauri plugins, with a background update check on every launch.</p>
           <div class="cell__demo mono" aria-hidden="true">› try pressing <kbd>⌘K</kbd> on this page</div>
         </article>
       </div>
@@ -152,6 +184,7 @@
           <div class="arch__head">Frontend · Vue 3</div>
           <div class="arch__node">xterm.js (WebGL)</div>
           <div class="arch__node">Pinia · RxJS</div>
+          <div class="arch__node">Workflows · Suggestions · Monitor charts</div>
           <div class="arch__node">GSAP motion core</div>
         </div>
         <div class="arch__wire" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -162,17 +195,18 @@
         <div class="arch__wire" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="arch__col reveal" data-arch="be">
           <div class="arch__head">Backend · Rust</div>
-          <div class="arch__node">PTY management</div>
-          <div class="arch__node">Config persistence</div>
-          <div class="arch__node">Shell detection</div>
+          <div class="arch__node">PTY management · Shell detection</div>
+          <div class="arch__node">SSH sessions · Multi-hop jump chains</div>
+          <div class="arch__node">SFTP transfers · Port forwarding · Monitoring</div>
+          <div class="arch__node">Config persistence · Encrypted secrets</div>
         </div>
       </div>
     </section>
 
     <!-- ===================== Stats band (count-up) ===================== -->
     <section class="stats" id="stats">
-      <div class="stat reveal"><b class="stat__num" data-count="244">0</b><span>production source files</span></div>
-      <div class="stat reveal"><b class="stat__num" data-count="40">0</b><span>test files</span></div>
+      <div class="stat reveal"><b class="stat__num" data-count="260">0</b><span>production source files</span></div>
+      <div class="stat reveal"><b class="stat__num" data-count="48">0</b><span>test files</span></div>
       <div class="stat reveal"><b class="stat__num" data-count="3">0</b><span>session types</span></div>
       <div class="stat reveal"><b class="stat__num" data-count="2">0</b><span>platforms · bilingual</span></div>
     </section>
@@ -184,7 +218,7 @@
 
       <div class="dl">
         <a class="dl__card reveal" href="https://github.com/shawicx/scx-terminal/releases" target="_blank" rel="noopener" data-magnetic>
-          <b>Windows</b><span>x64 · NSIS installer</span><span class="mono">*.exe</span>
+          <b>Windows</b><span>x64 · NSIS installer</span><span class="mono">*_x64-setup.exe</span>
         </a>
         <a class="dl__card reveal" href="https://github.com/shawicx/scx-terminal/releases" target="_blank" rel="noopener" data-magnetic>
           <b>macOS</b><span>Apple Silicon · DMG</span><span class="mono">*_aarch64.dmg</span>

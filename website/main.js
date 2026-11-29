@@ -25,14 +25,14 @@
     const bar = document.getElementById("bootBar");
     const lines = t({
       zh: [
-        "scx-terminal bootloader v0.2.3",
+        "scx-terminal bootloader v0.2.8",
         "[ ok ] probing shell ...................... zsh",
         "[ ok ] mounting pty driver (rust) ........ done",
         "[ ok ] initializing webgl renderer ....... 60fps",
         "[ ok ] loading session factory ........... local/ssh/mosh",
       ],
       en: [
-        "scx-terminal bootloader v0.2.3",
+        "scx-terminal bootloader v0.2.8",
         "[ ok ] probing shell ...................... zsh",
         "[ ok ] mounting pty driver (rust) ........ done",
         "[ ok ] initializing webgl renderer ....... 60fps",
@@ -57,24 +57,24 @@
   const script = () => t({
     zh: [
       ["t-cmd", "scx --version", 38, 300],
-      ["t-out", "scx-terminal 0.2.3 (tauri v2 · rust · vue3)", 0, 500],
+      ["t-out", "scx-terminal 0.2.8 (tauri v2 · rust · vue3)", 0, 500],
       ["t-cmd", "ssh deploy@prod-01", 42, 400],
       ["t-ok",  "✓ connected · mosh fallback armed", 0, 420],
       ["t-out", "deploy@prod-01:~$ htop", 0, 300],
       ["t-out", "CPU [||||||||||    62%]   MEM [|||||       41%]", 14, 500],
       ["t-cmd", "sftp push ./dist/* /var/www/", 34, 400],
-      ["t-ok",  "✓ 244 files · 1.8s · WebGL rendering active", 0, 600],
+      ["t-ok",  "✓ 260 files · 1.8s · WebGL rendering active", 0, 600],
       ["t-warn", "提示：这只是网页 —— 真正的终端在「下载」里 ↓", 18, 0],
     ],
     en: [
       ["t-cmd", "scx --version", 38, 300],
-      ["t-out", "scx-terminal 0.2.3 (tauri v2 · rust · vue3)", 0, 500],
+      ["t-out", "scx-terminal 0.2.8 (tauri v2 · rust · vue3)", 0, 500],
       ["t-cmd", "ssh deploy@prod-01", 42, 400],
       ["t-ok",  "✓ connected · mosh fallback armed", 0, 420],
       ["t-out", "deploy@prod-01:~$ htop", 0, 300],
       ["t-out", "CPU [||||||||||    62%]   MEM [|||||       41%]", 14, 500],
       ["t-cmd", "sftp push ./dist/* /var/www/", 34, 400],
-      ["t-ok",  "✓ 244 files · 1.8s · WebGL rendering active", 0, 600],
+      ["t-ok",  "✓ 260 files · 1.8s · WebGL rendering active", 0, 600],
       ["t-warn", "Hint: this is just a web page — the real terminal lives in Download ↓", 14, 0],
     ],
   });

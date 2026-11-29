@@ -215,7 +215,7 @@ kbd {
 }
 .marquee__track {
   display: flex; gap: 36px; align-items: center; width: max-content;
-  animation: marquee 26s linear infinite; font-family: var(--display); font-size: 14px;
+  animation: marquee 35s linear infinite; font-family: var(--display); font-size: 14px;
   color: var(--dim); letter-spacing: 2px; white-space: nowrap;
 }
 .marquee__track i { color: var(--accent); font-style: normal; font-size: 10px; }

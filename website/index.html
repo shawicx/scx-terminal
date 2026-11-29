@@ -8,7 +8,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>scx-terminal — 为原生体验而生的跨平台终端</title>
-  <meta name="description" content="基于 Tauri v2 + Rust + Vue 3 的跨平台终端应用。WebGL 渲染、本地/SSH/Mosh 会话、SFTP、端口转发，轻量且原生。" />
+  <meta name="description" content="基于 Tauri v2 + Rust + Vue 3 的跨平台终端应用。WebGL 渲染、本地/SSH/Mosh 会话、SFTP、端口转发、工作流与服务器监控，轻量且原生。" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet" />
@@ -54,7 +54,7 @@
       <div class="hero__grid" aria-hidden="true"></div>
 
       <p class="hero__eyebrow reveal">
-        <span class="tag">v0.2.3</span> 由 Tabby 改造 · 架构全面重写
+        <span class="tag">v0.2.8</span> 由 Tabby 改造 · 架构全面重写
       </p>
 
       <h1 class="hero__title">
@@ -91,13 +91,15 @@
     <section class="marquee" aria-hidden="true">
       <div class="marquee__track">
         <span>TAURI V2</span><i>◆</i><span>RUST</span><i>◆</i><span>VUE 3</span><i>◆</i>
-        <span>XTERM.JS · WEBGL</span><i>◆</i><span>PTTY</span><i>◆</i><span>SFTP</span><i>◆</i>
+        <span>XTERM.JS · WEBGL</span><i>◆</i><span>PTY</span><i>◆</i><span>SFTP</span><i>◆</i>
         <span>PORT FORWARDING</span><i>◆</i><span>MOSH</span><i>◆</i><span>SSH</span><i>◆</i>
+        <span>WORKFLOWS · YAML</span><i>◆</i><span>MONITORING</span><i>◆</i><span>SPLIT PANES</span><i>◆</i>
         <span>PINIA</span><i>◆</i><span>RXJS</span><i>◆</i><span>GSAP</span><i>◆</i>
         <!-- 复制一份实现无缝循环 -->
         <span>TAURI V2</span><i>◆</i><span>RUST</span><i>◆</i><span>VUE 3</span><i>◆</i>
         <span>XTERM.JS · WEBGL</span><i>◆</i><span>PTY</span><i>◆</i><span>SFTP</span><i>◆</i>
         <span>PORT FORWARDING</span><i>◆</i><span>MOSH</span><i>◆</i><span>SSH</span><i>◆</i>
+        <span>WORKFLOWS · YAML</span><i>◆</i><span>MONITORING</span><i>◆</i><span>SPLIT PANES</span><i>◆</i>
         <span>PINIA</span><i>◆</i><span>RXJS</span><i>◆</i><span>GSAP</span><i>◆</i>
       </div>
     </section>
@@ -118,13 +120,31 @@
         <article class="cell reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>本地 / SSH / Mosh</h3>
-          <p>统一会话工厂按配置档案创建会话，本地 shell、远程 SSH、弱网 Mosh 无缝切换。</p>
+          <p>统一会话工厂按配置档案创建会话，本地 shell、远程 SSH、弱网 Mosh 无缝切换；SSH 支持多级跳板机（ProxyJump）链式连接。</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>嵌套分屏</h3>
+          <p>窗格向右、向下任意拆分与嵌套，新窗格继承当前工作目录，多会话同屏并行。</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>SSH 服务器监控</h3>
+          <p>连上 Linux 服务器随手展开监控栏：CPU、内存、磁盘、网络与进程实时采样绘图。</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>工作流</h3>
+          <p>把快捷命令与内联命令编排成步骤，支持等待输出、变量捕获与中途取消；内置目录开箱即用，YAML 导入导出。</p>
         </article>
 
         <article class="cell reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>SFTP 文件传输</h3>
-          <p>远程会话内直接浏览与传输文件，无需再开一个客户端。</p>
+          <p>SSH 会话旁的文件栏跟随当前路径浏览，支持拖拽上传与下载；传输中心统一排队，支持暂停、重试与断点续传。</p>
         </article>
 
         <article class="cell reveal" data-tilt>
@@ -133,10 +153,22 @@
           <p>可视化规则管理，本地 / 远程 / 动态转发一键配置。</p>
         </article>
 
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>输入建议</h3>
+          <p>输入时自动弹出建议：历史命令、快捷命令、文件路径与工作流，Tab 补全、Enter 直接执行。</p>
+        </article>
+
+        <article class="cell reveal" data-tilt>
+          <div class="cell__glare" aria-hidden="true"></div>
+          <h3>配置备份 · 云端同步</h3>
+          <p>配置与 SSH 凭据可导出为口令加密的单文件备份，或推送到 S3 兼容对象存储，在设备间迁移。</p>
+        </article>
+
         <article class="cell cell--wide reveal" data-tilt>
           <div class="cell__glare" aria-hidden="true"></div>
           <h3>命令面板 + 系统级集成</h3>
-          <p>⌘K 唤起命令面板；系统通知、剪贴板、应用内自动更新全部经由 Tauri 官方插件原生接入。</p>
+          <p>⌘K 唤起命令面板；系统通知、剪贴板、应用内自动更新全部经由 Tauri 官方插件原生接入，启动即在后台检查新版本。</p>
           <div class="cell__demo mono" aria-hidden="true">› 试试在本页按下 <kbd>⌘K</kbd></div>
         </article>
       </div>
@@ -152,6 +184,7 @@
           <div class="arch__head">前端 · Vue 3</div>
           <div class="arch__node">xterm.js（WebGL）</div>
           <div class="arch__node">Pinia · RxJS</div>
+          <div class="arch__node">工作流 · 输入建议 · 监控图表</div>
           <div class="arch__node">GSAP 动效中枢</div>
         </div>
         <div class="arch__wire" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -162,17 +195,18 @@
         <div class="arch__wire" aria-hidden="true"><span></span><span></span><span></span></div>
         <div class="arch__col reveal" data-arch="be">
           <div class="arch__head">后端 · Rust</div>
-          <div class="arch__node">PTY 管理</div>
-          <div class="arch__node">配置持久化</div>
-          <div class="arch__node">Shell 探测</div>
+          <div class="arch__node">PTY 管理 · Shell 探测</div>
+          <div class="arch__node">SSH 会话 · 多级跳板链</div>
+          <div class="arch__node">SFTP 传输 · 端口转发 · 监控</div>
+          <div class="arch__node">配置持久化 · 密钥加密保管</div>
         </div>
       </div>
     </section>
 
     <!-- ===================== 数字带（计数动画） ===================== -->
     <section class="stats" id="stats">
-      <div class="stat reveal"><b class="stat__num" data-count="244">0</b><span>个生产源文件</span></div>
-      <div class="stat reveal"><b class="stat__num" data-count="40">0</b><span>个测试文件</span></div>
+      <div class="stat reveal"><b class="stat__num" data-count="260">0</b><span>个生产源文件</span></div>
+      <div class="stat reveal"><b class="stat__num" data-count="48">0</b><span>个测试文件</span></div>
       <div class="stat reveal"><b class="stat__num" data-count="3">0</b><span>种会话类型</span></div>
       <div class="stat reveal"><b class="stat__num" data-count="2">0</b><span>大平台 · 中英双语</span></div>
     </section>
@@ -184,7 +218,7 @@
 
       <div class="dl">
         <a class="dl__card reveal" href="https://github.com/shawicx/scx-terminal/releases" target="_blank" rel="noopener" data-magnetic>
-          <b>Windows</b><span>x64 · NSIS 安装向导</span><span class="mono">*.exe</span>
+          <b>Windows</b><span>x64 · NSIS 安装向导</span><span class="mono">*_x64-setup.exe</span>
         </a>
         <a class="dl__card reveal" href="https://github.com/shawicx/scx-terminal/releases" target="_blank" rel="noopener" data-magnetic>
           <b>macOS</b><span>Apple Silicon · DMG</span><span class="mono">*_aarch64.dmg</span>
