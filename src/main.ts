@@ -17,8 +17,11 @@ async function bootstrap (): Promise<void> {
     app.use(i18n)
 
     // forward frontend errors to the Rust console (visible in `tauri dev` output);
-    // 注册须早于配置加载：boot 早期异常也要能经 dev_log 进入调试日志
+    // 注册须早于配置加载：boot 早期异常也要能经 dev_log 进入调试日志。
+    // 自定义 errorHandler 会取代 Vue 默认的 console.error：dev_log 仅在调试模式落文件，
+    // release 下渲染报错若不同时打到控制台会完全不可见（表现为页面空白且无报错）
     app.config.errorHandler = (err, _instance, info) => {
+        console.error(`[vue] ${info}:`, err)
         void invoke('dev_log', { message: `VUE-ERR ${info}: ${String(err)}\n${err instanceof Error ? err.stack : ''}` })
     }
     window.addEventListener('error', e => {

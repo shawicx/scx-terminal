@@ -135,8 +135,13 @@ const localGroupModel = computed({
     },
 })
 
+// args 非数组（旧数据/配置文件页手改后的缺字段或类型不符）时按空串展示：
+// 计算属性在渲染期求值，此处抛错会让整页空白
 const argsText = computed({
-    get: () => localDraft.value?.args.join(' ') ?? '',
+    get: () => {
+        const args = localDraft.value?.args
+        return Array.isArray(args) ? args.join(' ') : ''
+    },
     set: (value: string) => {
         const profile = localDraft.value
         if (profile) {
