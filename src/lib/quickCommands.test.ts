@@ -26,6 +26,11 @@ describe('parseQuickCommandParams', () => {
     it('中文参数名不被识别（当前语法仅 ASCII）', () => {
         expect(parseQuickCommandParams('git checkout {{分支}}')).toEqual([])
     })
+
+    it('command 缺失或非字符串返回空数组不抛错（旧数据/配置文件页手改残留）', () => {
+        expect(parseQuickCommandParams(undefined as unknown as string)).toEqual([])
+        expect(parseQuickCommandParams(null as unknown as string)).toEqual([])
+    })
 })
 
 describe('renderQuickCommand', () => {
@@ -47,6 +52,20 @@ describe('renderQuickCommand', () => {
 
     it('同一参数多次出现全部替换', () => {
         expect(renderQuickCommand('{{a}} && {{a}}', { a: 'ls' })).toBe('ls && ls')
+    })
+
+    it('command 缺失或非字符串返回空串不抛错（旧数据/配置文件页手改残留）', () => {
+        expect(renderQuickCommand(undefined as unknown as string, {})).toBe('')
+        expect(renderQuickCommand(null as unknown as string, {})).toBe('')
+    })
+
+})
+
+describe('previewQuickCommand', () => {
+    it('command 缺失或非字符串返回空串不抛错（设置页列表渲染期调用）', () => {
+        expect(previewQuickCommand(undefined as unknown as string)).toBe('')
+        expect(previewQuickCommand(null as unknown as string)).toBe('')
+        expect(previewQuickCommand('git add -A\ngit commit')).toBe('git add -A git commit')
     })
 })
 

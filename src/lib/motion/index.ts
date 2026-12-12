@@ -91,7 +91,44 @@ export function panelEnter (
 }
 
 /**
- * @description 页面级切换进场（Vue Transition JS 钩子）：容器 fade+上浮，可选内部卡片 stagger 浮现
+ * @description 页面过渡钩子的 done 兜底：钩子函数长度 > 1 时 Vue 不会自动补调 done，
+ *              钩子内抛错（被全局 errorHandler 吞掉）或补间未完成会让 out-in 模式的
+ *              isLeaving 永久卡住——此后所有分页渲染成注释占位符（整组页面全空白）。
+ *              GSAP 同步抛错立即触发 done；补间被丢弃/未完成由 1s 兜底触发
+ *              （Vue 的 enter/leave 回调自带 once 语义，重复触发安全）
+ * @param run 实际编排补间的回调（finish 须挂到补间 onComplete）
+ * @param done Vue Transition 完成回调
+ * @param label 诊断日志前缀（pageEnter / pageLeave）
+ * @returns void
+ *
+ * @example withTransitionDone(finish => { gsap.to(el, { ..., onComplete: finish }) }, done, 'pageLeave')
+ *
+ */
+function withTransitionDone (run: (finish: () => void) => void, done: () => void, label: string): void {
+    let finished = false
+    const finish = (): void => {
+        if (finished) {
+            return
+        }
+        finished = true
+        window.clearTimeout(fallback)
+        done()
+    }
+    const fallback = window.setTimeout(finish, 1000)
+    try {
+        run(finish)
+    } catch (error) {
+        console.error(`[motion] ${label} tween failed:`, error)
+        // done 不能同步补调：此时 Vue 仍在卸载旧树的调用栈内，同步 re-render 会嵌套
+        // patch 打破卸载/挂载时序（实测渲染占位注释卡死）；延后到下一个宏任务，
+        // 与补间正常完成（GSAP ticker 回调）的时机对齐
+        window.setTimeout(finish, 0)
+    }
+}
+
+/**
+ * @description 页面级切换进场（Vue Transition JS 钩子）：容器 fade+上浮，可选内部卡片 stagger 浮现；
+ *              done 经兜底保护（GSAP 失败不再卡死后续分页切换）
  * @param el 切换容器元素
  * @param done Vue Transition 完成回调
  * @param cards 卡片选择器（容器内参与 stagger 的元素；缺省仅容器过渡）
@@ -106,19 +143,26 @@ export function pageEnter (el: Element, done: () => void, cards?: string): void 
         done()
         return
     }
-    gsap.fromTo(target,
-        { opacity: 0, y: 8 },
-        { opacity: 1, y: 0, duration: 0.25, ease: MOTION_EASE.enter, clearProps: 'opacity,transform', onComplete: done })
+    withTransitionDone(finish => {
+        gsap.fromTo(target,
+            { opacity: 0, y: 8 },
+            { opacity: 1, y: 0, duration: 0.25, ease: MOTION_EASE.enter, clearProps: 'opacity,transform', onComplete: finish })
+    }, done, 'pageEnter')
     if (cards) {
-        const items = [...target.querySelectorAll(cards)] as HTMLElement[]
-        if (items.length) {
-            gsap.from(items, { opacity: 0, y: 10, duration: 0.3, stagger: 0.03, ease: MOTION_EASE.move, clearProps: 'all' })
+        try {
+            const items = [...target.querySelectorAll(cards)] as HTMLElement[]
+            if (items.length) {
+                gsap.from(items, { opacity: 0, y: 10, duration: 0.3, stagger: 0.03, ease: MOTION_EASE.move, clearProps: 'all' })
+            }
+        } catch (error) {
+            console.error('[motion] pageEnter cards stagger failed:', error)
         }
     }
 }
 
 /**
- * @description 页面级切换退场（Vue Transition JS 钩子）：fade+轻上移快收
+ * @description 页面级切换退场（Vue Transition JS 钩子）：fade+轻上移快收；
+ *              done 经兜底保护（GSAP 失败不再卡死后续分页切换）
  * @param el 切换容器元素
  * @param done Vue Transition 完成回调
  * @returns void
@@ -129,7 +173,9 @@ export function pageLeave (el: Element, done: () => void): void {
         done()
         return
     }
-    gsap.to(el, { opacity: 0, y: -6, duration: 0.15, ease: MOTION_EASE.exit, onComplete: done })
+    withTransitionDone(finish => {
+        gsap.to(el, { opacity: 0, y: -6, duration: 0.15, ease: MOTION_EASE.exit, onComplete: finish })
+    }, done, 'pageLeave')
 }
 
 /**

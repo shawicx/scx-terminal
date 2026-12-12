@@ -130,6 +130,11 @@ describe('previewWorkflow', () => {
         expect(previewWorkflow(workflow(steps), quickCommands)).toBe('git checkout {{branch}} && git status')
         expect(previewWorkflow(workflow(steps), quickCommands, 10)).toBe('git check…')
     })
+
+    it('steps 缺失时按空列表预览不抛错（旧数据/备份导入残留）', () => {
+        const broken = { id: 'wf-x', name: 'x', execution: 'joined', stepIntervalMs: 500, stopOnError: true } as unknown as Parameters<typeof previewWorkflow>[0]
+        expect(previewWorkflow(broken, quickCommands)).toBe('')
+    })
 })
 
 describe('stripAnsi', () => {

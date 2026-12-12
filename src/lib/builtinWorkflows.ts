@@ -45,7 +45,8 @@ let bundledGroupNamesCache: string[] | null = null
  *
  */
 export function isBuiltinId (id: string): boolean {
-    return id.startsWith(BUILTIN_WORKFLOW_ID_PREFIX)
+    // 旧数据/备份导入残留可能缺 id：工作流列表渲染期调用，抛错会让整页空白
+    return typeof id === 'string' && id.startsWith(BUILTIN_WORKFLOW_ID_PREFIX)
 }
 
 /**

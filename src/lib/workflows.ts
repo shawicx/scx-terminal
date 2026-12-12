@@ -200,7 +200,9 @@ export function findQuickCommandRefs (workflows: Workflow[], quickCommandId: str
  */
 export function previewWorkflow (workflow: Workflow, quickCommands: QuickCommand[], maxLength = 80): string {
     const parts: string[] = []
-    for (const step of workflow.steps) {
+    // steps 缺失（旧数据/备份导入残留）时按空列表预览：列表渲染期调用，抛错会让整页空白
+    const steps = Array.isArray(workflow.steps) ? workflow.steps : []
+    for (const step of steps) {
         const template = stepCommandTemplate(step, quickCommands)
         parts.push(previewQuickCommand(template ?? '', 40))
     }

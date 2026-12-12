@@ -98,6 +98,14 @@ describe('可见性与合并视图', () => {
     })
 })
 
+describe('isBuiltinId', () => {
+    it('id 缺失或非字符串按非内置处理不抛错（旧数据/备份导入残留）', () => {
+        expect(isBuiltinId(undefined as unknown as string)).toBe(false)
+        expect(isBuiltinId('')).toBe(false)
+        expect(isBuiltinId('user-wf')).toBe(false)
+    })
+})
+
 describe('builtinSlugFromName', () => {
     it('非安全字符折叠为 -，空串兜底 entry', () => {
         expect(builtinSlugFromName('Git 撤销 提交!')).toBe('Git-撤销-提交')

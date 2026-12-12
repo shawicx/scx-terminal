@@ -15,6 +15,10 @@ const PARAM_PATTERN = /\{\{\s*([\w-]+)\s*\}\}/g
  */
 export function parseQuickCommandParams (command: string): string[] {
     const names: string[] = []
+    // 旧数据/配置文件页手改可能让 command 缺失或非字符串：设置页渲染期调用，抛错会让整页空白
+    if (typeof command !== 'string') {
+        return names
+    }
     for (const match of command.matchAll(PARAM_PATTERN)) {
         const name = match[1]
         if (!names.includes(name)) {
@@ -35,7 +39,8 @@ export function parseQuickCommandParams (command: string): string[] {
  *
  */
 export function renderQuickCommand (command: string, values: Record<string, string>): string {
-    return command.replace(PARAM_PATTERN, (_match, name: string) => values[name] ?? '')
+    const template = typeof command === 'string' ? command : ''
+    return template.replace(PARAM_PATTERN, (_match, name: string) => values[name] ?? '')
 }
 
 /**
@@ -48,7 +53,8 @@ export function renderQuickCommand (command: string, values: Record<string, stri
  *
  */
 export function previewQuickCommand (command: string, maxLength = 60): string {
-    const flat = command.replace(/\s+/g, ' ').trim()
+    const template = typeof command === 'string' ? command : ''
+    const flat = template.replace(/\s+/g, ' ').trim()
     return flat.length > maxLength ? flat.slice(0, maxLength - 1) + '…' : flat
 }
 
