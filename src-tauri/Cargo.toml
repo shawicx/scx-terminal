@@ -1,6 +1,6 @@
 [package]
 name = "scx-terminal"
-version = "0.2.9"
+version = "0.2.10"
 description = "scx-terminal — a terminal built with Tauri V2"
 edition = "2024"
 
