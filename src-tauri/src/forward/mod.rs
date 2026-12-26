@@ -1,7 +1,10 @@
 //! @description SSH 端口转发后端：本地转发（-L，本地 TcpListener → direct-tcpip channel）、
 //!              远程转发（-R，tcpip_forward 请求 server 监听 → 入站 channel 回连本地目标）、
 //!              动态转发（-D，fast-socks5 no-auth CONNECT → direct-tcpip channel）。
-//!              生命周期与 SFTP 一致：转发绑定 ssh_id，SSH 会话断开后由 exit 路径级联停止。
+//!              生命周期与 SFTP 一致：转发绑定 ssh_id，该 SSH 连接断开后由 exit 路径级联停止。
+//!              前端隧道服务把转发放在独立的后台隧道连接上（不复用终端窗格连接），
+//!              终端会话结束不影响转发。失活策略：forward_set_idle_timeout 同步的全局策略，
+//!              转发无数据流量达阈值后由 watcher 停止（默认关闭 = 连接存活期间一直保活）。
 //!              事件约定：按连接 `forward:{sshId}:changed`（负载为该连接完整状态快照，窗格面板消费）
 //!              + 全局 `forwards-changed`（负载为全部连接完整快照，聚合 store 消费，不随连接集合增删）。
 //!              数据面循环（监听/SOCKS5/入站监督/搬运）在 loops 子模块。
@@ -13,6 +16,7 @@ mod tests;
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use russh::client::{self, ChannelOpenHandle};
@@ -22,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
+use crate::idle::{idle_for, monotonic_millis, IdleTimeout};
 use crate::ssh::SshManager;
 
 use loops::{
@@ -156,6 +161,9 @@ pub struct ForwardHandle {
     state: Mutex<ForwardState>,
     pub(super) shutdown: watch::Sender<bool>,
     tasks: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
+    /// 最近活动时刻（单调时钟毫秒）：任一方向读到数据即刷新（loops 的打点包装），
+    /// 失活 watcher 据此判定
+    pub(super) last_activity: Arc<AtomicU64>,
 }
 
 impl ForwardHandle {
@@ -197,11 +205,18 @@ impl ForwardHandle {
 pub struct ForwardManager {
     pub(super) forwards: Mutex<HashMap<String, Arc<ForwardHandle>>>,
     registry: Arc<ForwardRegistry>,
+    /// 端口转发失活停止策略（默认关闭 = 连接存活期间一直保活；前端经 forward_set_idle_timeout 同步）
+    idle_timeout: Mutex<IdleTimeout>,
 }
 
 impl ForwardManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 当前失活策略快照（各转发 watcher 每轮醒来读取，设置变更后无需重建任务）
+    fn idle_timeout(&self) -> IdleTimeout {
+        *self.idle_timeout.lock().unwrap()
     }
 
     /// ScxHandler 注入用的入站路由表（Arc 克隆，连接期持有）
@@ -356,6 +371,8 @@ pub async fn forward_start(
         }),
         shutdown,
         tasks: Mutex::new(Vec::new()),
+        // 建立即视为一次活动：失活计时自转发启动起算
+        last_activity: Arc::new(AtomicU64::new(monotonic_millis())),
     });
 
     match options.kind {
@@ -423,8 +440,45 @@ pub async fn forward_start(
         .lock()
         .unwrap()
         .insert(id.clone(), handle.clone());
+    // 失活 watcher：按全局策略判定「无数据流量」超时后停止本条转发（关停信号先到则直接结束）
+    tauri::async_runtime::spawn(run_idle_watch(app.clone(), handle.clone()));
     emit_changed(&app, &options.ssh_id);
     Ok(handle.snapshot())
+}
+
+/// 失活 watcher：按全局策略（forward_set_idle_timeout 同步）等待到失活截止时刻后复核
+/// 空闲时长；关停信号先到（手动停止 / 会话级联清理）则直接结束。失活成立则走与
+/// forward_stop 相同的停止路径：remote 先取消 server 监听，再 abort 全部任务、广播状态
+///
+/// # Arguments
+///
+/// * `app` - AppHandle（读取策略 / 状态事件）
+/// * `handle` - 被看护的转发
+///
+/// # Examples
+///
+/// `tauri::async_runtime::spawn(run_idle_watch(app, handle))`
+async fn run_idle_watch(app: AppHandle, handle: Arc<ForwardHandle>) {
+    let mut shutdown = handle.shutdown.subscribe();
+    loop {
+        let policy = app.state::<ForwardManager>().idle_timeout();
+        tokio::select! {
+            _ = shutdown.changed() => return,
+            _ = tokio::time::sleep(policy.wait_duration(idle_for(&handle.last_activity))) => {}
+        }
+        // 睡眠期间可能有新流量，或策略已被关闭：醒来后按最新值复核
+        let policy = app.state::<ForwardManager>().idle_timeout();
+        if policy.is_idle(idle_for(&handle.last_activity)) {
+            break;
+        }
+    }
+    let forward_manager = app.state::<ForwardManager>();
+    if let Some(removed) = forward_manager.remove(&handle.snapshot().id) {
+        let ssh_manager = app.state::<SshManager>();
+        forward_manager
+            .stop(&app, &removed, Some(&ssh_manager))
+            .await;
+    }
 }
 
 /// 停止一条转发（remote 先 cancel_tcpip_forward；全部任务 abort，端口释放）
@@ -490,4 +544,26 @@ pub fn forward_list(forward_manager: State<'_, ForwardManager>, ssh_id: String) 
 #[tauri::command]
 pub fn forward_list_all(forward_manager: State<'_, ForwardManager>) -> Vec<ForwardState> {
     forward_manager.states_all()
+}
+
+///
+/// @description 同步端口转发的失活停止策略（前端配置加载后与设置变更时调用）：
+///              关闭 = 转发不因空闲被停止（连接存活期间一直保活）；
+///              开启 = 无数据流量达指定分钟数后停止该条转发
+/// @param forward_manager 转发管理器
+/// @param enabled 是否开启
+/// @param minutes 失活时长（分钟，开启时至少 1）
+/// @returns Result<(), String>
+///
+/// @example `invoke('forward_set_idle_timeout', { enabled: true, minutes: 60 })`
+///
+#[tauri::command]
+pub fn forward_set_idle_timeout(
+    forward_manager: State<'_, ForwardManager>,
+    enabled: bool,
+    minutes: u64,
+) -> Result<(), String> {
+    let policy = IdleTimeout::from_minutes(enabled, minutes)?;
+    *forward_manager.idle_timeout.lock().unwrap() = policy;
+    Ok(())
 }

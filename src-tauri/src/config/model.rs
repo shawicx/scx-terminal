@@ -139,6 +139,8 @@ pub struct ConfigSnapshot {
     pub files: Option<Value>,
     /// 内置工作流控制状态（隐藏清单 + 导入的内置扩展包；形状由前端拥有）
     pub workflow_ctl: Option<Value>,
+    /// SSH 终端会话 / 端口转发失活断开策略（形状由前端拥有）
+    pub idle: Option<Value>,
     pub hotkeys: BTreeMap<String, Value>,
     pub profiles: Vec<Value>,
     pub color_schemes: Vec<Value>,

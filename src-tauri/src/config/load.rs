@@ -37,6 +37,7 @@ pub(crate) fn load_internal(state: &ConfigState) -> Result<Option<ConfigSnapshot
                 "monitor" => snapshot.monitor = Some(value),
                 "files" => snapshot.files = Some(value),
                 "workflowCtl" => snapshot.workflow_ctl = Some(value),
+                "idle" => snapshot.idle = Some(value),
                 _ => snapshot.appearance = Some(value),
             }
         }

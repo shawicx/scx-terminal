@@ -162,9 +162,10 @@ export class SshSession extends BaseSession {
                 return
             }
             const reason = typeof payload === 'string' ? payload : ''
-            if (reason === 'lost') {
-                // 连接丢失（长时空闲/网络中断/睡眠唤醒等）：Rust 侧已自清理，无残余资源；
-                // 保留会话与终端缓冲，仅清理代理并通知 UI 显示重连入口
+            if (reason === 'lost' || reason === 'idle') {
+                // 连接丢失（网络中断/睡眠唤醒）或失活断开（idle：应用按失活策略主动断开，
+                // Rust 侧已自清理，无残余资源）：保留会话与终端缓冲，仅清理代理并通知 UI
+                // 显示重连入口。转发跑在独立隧道连接上，不受本会话断开影响
                 proxy.unsubscribeAll()
                 this.proxy = null
                 this.open = false

@@ -62,6 +62,11 @@ export function defaultConfig (): ConfigStore {
         recents: {} as RecentsConfig,
         monitor: { open: false, width: 320 },
         files: { open: false, width: 300 },
+        // 失活断开默认关闭：应用不主动断开空闲会话 / 不停止空闲转发（保持既有行为）
+        idle: {
+            ssh: { enabled: false, minutes: 30 },
+            forward: { enabled: false, minutes: 30 },
+        },
         profiles: [],
         localGroups: [],
         sshGroups: [],

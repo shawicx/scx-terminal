@@ -4,6 +4,8 @@
  *              ssh_kill；并维护档案级连接状态的 reactive 镜像（供 SFTP 标签/隧道管理器展示
  *              「复用终端连接 / 后台连接」徽标与断线重连）。registryVersion 在任何连接
  *              集合变化时自增，供组件 watch 后重算存活态。
+ *              隧道连接（acquireTunnelConnection）：端口转发专用的后台连接，不复用窗格会话；
+ *              headless 连接断开经 onHeadlessDead 通知隧道保活服务自动重连。
  */
 import { reactive, ref } from 'vue'
 import { nanoid } from 'nanoid'
@@ -41,6 +43,20 @@ let pendingKbdProxy: SshProxy | null = null
 /** headless 连接的代理登记（disconnect 时 kill） */
 const headlessProxies = new Map<string, SshProxy>()
 
+/** 最近被用户拒绝主机指纹的后台连接代理（建连失败时据此判定为用户主动拒绝） */
+let declinedHostKeyProxy: SshProxy | null = null
+
+/** headless 连接断开通知钩子（隧道保活服务注册；负载为档案 id 与该连接上的消费者 id） */
+let headlessDeadHandler: ((profileId: string, consumers: string[]) => void) | null = null
+
+/** 用户拒绝 / 取消了后台连接的认证（拒绝主机指纹或取消凭据挑战）：自动重试不应继续 */
+export class HeadlessAuthDeclinedError extends Error {
+    constructor (message: string) {
+        super(message)
+        this.name = 'HeadlessAuthDeclinedError'
+    }
+}
+
 let registry: SshConnectionRegistry
 
 /**
@@ -77,6 +93,8 @@ async function connectHeadless (profileId: string): Promise<string> {
     // 以最后一轮为准，连接成功后回存（见 start 成功分支）
     // 注：初值用 as 显式联合类型——闭包内赋值不参与 CFA，否则此处被收窄为 null
     let saveable = null as { remember: boolean, password: string } | null
+    /** 用户在凭据弹窗点了取消（区别于连接断开导致的应答通道关闭） */
+    let userCancelled = false
     const proxy = new SshProxy()
     proxy.subscribe('hostkey', payload => {
         pendingHostKey.value = payload as HostKeyChallenge
@@ -84,10 +102,12 @@ async function connectHeadless (profileId: string): Promise<string> {
     })
     proxy.subscribe('exit', () => {
         headlessProxies.delete(proxy.getID())
-        registry.noteHeadlessDead(proxy.getID())
+        const consumers = registry.noteHeadlessDead(proxy.getID())
         refreshMirror()
         // 会话已死：事件监听器随代理退役（分发循环持有旧数组引用，此处退订安全）
         proxy.unsubscribeAll()
+        // 隧道保活：挂在该连接上的隧道消费者转入自动重连（其余消费者由各调用方自行处理）
+        headlessDeadHandler?.(profileId, consumers)
     })
     proxy.subscribe('kbdchallenge', payload => {
         const challenge = payload as KbdChallenge
@@ -98,6 +118,9 @@ async function connectHeadless (profileId: string): Promise<string> {
                 pendingKbdResolver = resolve
             })
             pendingKbdResolver = null
+            if (answer === null) {
+                userCancelled = true
+            }
             if (answer && challenge.prompts.length === 1 && !challenge.prompts[0].echo) {
                 saveable = { remember: answer.remember, password: answer.responses[0] ?? '' }
             } else {
@@ -138,6 +161,15 @@ async function connectHeadless (profileId: string): Promise<string> {
         connectionErrors[profileId] = String(error instanceof Error ? error.message : error)
         connectionJumpChains[profileId] = null
         registryVersion.value += 1
+        // 用户拒绝主机指纹 / 取消凭据挑战：改抛带标记的错误（隧道重连循环据此停止自动重试；
+        // 其余调用方只消费错误文本，行为不变）
+        const declinedHostKey = declinedHostKeyProxy === proxy
+        if (declinedHostKey) {
+            declinedHostKeyProxy = null
+        }
+        if (declinedHostKey || userCancelled) {
+            throw new HeadlessAuthDeclinedError(connectionErrors[profileId])
+        }
         throw error
     }
     // 认证成功后按最后一轮「记住密码」回存；仅回收本代理占用的弹窗槽位
@@ -265,6 +297,33 @@ export function releaseConnection (profileId: string, consumerId: string): void 
 }
 
 /**
+ * @description 获取档案的隧道连接：端口转发专用——一律使用后台 headless 连接，不复用
+ *              终端窗格会话（转发生命周期与终端会话解耦：终端退出 / 失活断开不影响转发）。
+ *              同一档案的隧道共用一条连接；与 releaseConnection 成对使用
+ * @param profileId 档案 id
+ * @param consumerId 消费者 id（隧道：tunnel:{ruleId} / tunnel:tmp:{id}）
+ * @returns Promise<string> sshId
+ *
+ * @example const sshId = await acquireTunnelConnection(profileId, `tunnel:${rule.id}`)
+ */
+export async function acquireTunnelConnection (profileId: string, consumerId: string): Promise<string> {
+    const sshId = await registry.acquire(profileId, consumerId, { reusePane: false })
+    refreshMirror()
+    return sshId
+}
+
+/**
+ * @description 注册 headless 连接断开通知（隧道保活服务初始化时调用一次）
+ * @param handler 回调（档案 id + 该连接上被移除登记的消费者 id）
+ * @returns void
+ *
+ * @example onHeadlessDead((profileId, consumers) => keeper.noteConnectionDead(profileId, consumers))
+ */
+export function onHeadlessDead (handler: (profileId: string, consumers: string[]) => void): void {
+    headlessDeadHandler = handler
+}
+
+/**
  * @description 指定连接是否仍存活（配合 registryVersion watch 使用）
  * @param profileId 档案 id
  * @param sshId 连接 id
@@ -304,6 +363,10 @@ export function profileIdForSshId (sshId: string): string | null {
  */
 export function resolvePendingHostKey (accepted: boolean): void {
     pendingHostKey.value = null
+    // 拒绝主机指纹：记下该代理，建连失败时据此判定为用户主动拒绝（自动重连不再重试）
+    if (!accepted) {
+        declinedHostKeyProxy = pendingHostKeyProxy
+    }
     void pendingHostKeyProxy?.confirmHostKey(accepted).catch(() => {})
     pendingHostKeyProxy = null
 }

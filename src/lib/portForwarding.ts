@@ -195,8 +195,19 @@ export function autoStartRules (profile: { forwardings?: PortForwarding[] | null
  *
  */
 export function ruleToSpec (sshId: string, rule: PortForwarding): ForwardSpec {
+    return { sshId, ...ruleParams(rule) }
+}
+
+/**
+ * @description 档案规则 → 转发启动参数（不含连接 id：隧道重连后连接 id 会变，参数保持不变）
+ * @param rule 档案规则
+ * @returns Omit<ForwardSpec, 'sshId'> 启动参数（携带 ruleId 供面板匹配）
+ *
+ * @example startForward({ ...ruleParams(rule), sshId })
+ *
+ */
+export function ruleParams (rule: PortForwarding): Omit<ForwardSpec, 'sshId'> {
     return {
-        sshId,
         kind: rule.type,
         listenHost: rule.listenHost,
         listenPort: rule.listenPort,

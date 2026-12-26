@@ -277,6 +277,20 @@ export interface WorkflowCtlConfig {
     packs: Workflow[]
 }
 
+/** 失活断开策略：enabled=false 表示应用不主动断开（默认）；minutes 为判定空闲的时长 */
+export interface IdleTimeoutConfig {
+    enabled: boolean
+    minutes: number
+}
+
+/** 失活断开策略（全局一份）：SSH 终端会话与端口转发各自独立，二者生命周期互不影响 */
+export interface IdleConfig {
+    /** SSH 终端会话：无键盘输入且无远端输出达指定分钟数后断开（headless 连接不参与） */
+    ssh: IdleTimeoutConfig
+    /** 端口转发：无数据流量达指定分钟数后停止该条转发（关闭 = 隧道一直保活） */
+    forward: IdleTimeoutConfig
+}
+
 export interface ConfigStore {
     terminal: TerminalConfig
     appearance: AppearanceConfig
@@ -287,6 +301,8 @@ export interface ConfigStore {
     files: FilesConfig
     /** 内置工作流控制状态 */
     workflowCtl: WorkflowCtlConfig
+    /** SSH 会话 / 端口转发失活断开策略 */
+    idle: IdleConfig
     hotkeys: HotkeysConfig
     profiles: TerminalProfile[]
     /** 本地档案分组（本地档案以 groupId 引用） */
@@ -313,6 +329,7 @@ export interface ConfigSnapshot {
     monitor?: Partial<MonitorConfig>
     files?: Partial<FilesConfig>
     workflowCtl?: Partial<WorkflowCtlConfig>
+    idle?: Partial<IdleConfig>
     hotkeys?: HotkeysConfig
     profiles?: TerminalProfile[]
     localGroups?: LocalGroup[]

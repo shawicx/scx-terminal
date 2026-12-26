@@ -2,6 +2,7 @@
 //!              已建立会话的通道操作（SFTP 子通道 / exec / direct-tcpip / 转发注册与断开）。
 
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -84,7 +85,7 @@ impl client::Handler for ScxHandler {
 /// 一条已建立的 SSH shell 会话：channel 写半（写/resize）、连接句柄（断开）、输出队列。
 /// write/connection 用 tokio Mutex：命令内跨 await 持锁（std MutexGuard 非 Send 编译不过）
 pub struct SshSession {
-    #[allow(dead_code)]
+    /// 会话 id（失活收尾按它发射 exit 事件、定位级联清理的转发）
     pub id: String,
     pub(super) write: tokio::sync::Mutex<Option<russh::ChannelWriteHalf<client::Msg>>>,
     /// 连接句柄：open_sftp_channel 复用它开第二 channel（SFTP 文件面板）
@@ -94,6 +95,9 @@ pub struct SshSession {
     pub(super) jumps: tokio::sync::Mutex<Vec<client::Handle<ScxHandler>>>,
     pub(super) exited: Arc<AtomicBool>,
     pub(super) queue: Arc<PtyDataQueue>,
+    /// 最近活动时刻（单调时钟毫秒）：用户输入（ssh_write）与远端输出都会刷新，
+    /// 失活 watcher 据此判定（仅交互会话有 watcher；headless 连接不参与）
+    pub(super) last_activity: AtomicU64,
 }
 
 impl SshSession {

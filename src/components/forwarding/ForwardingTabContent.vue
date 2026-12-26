@@ -1,20 +1,20 @@
 <!--
   @description 隧道管理器标签页（对标 Termius Port Forwarding 屏）：运行中的隧道总览
               （跨连接，一键停止）+ 按档案分组的规则库（启停/编辑/删除/autoStart）。
-              规则启动无既有连接时经连接注册表后台建 headless 连接（独立隧道）；
-              隧道停止或消失时释放对应连接消费者。
+              转发一律跑在档案的独立后台隧道连接上（services/tunnels.ts：不复用终端窗格
+              连接，终端会话断开不影响转发；隧道连接断开后自动重连，重连中的规则显示状态）。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ChevronRight, Pencil, Play, Plus, Square, Trash2 } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import Dialog from '@/components/ui/Dialog.vue'
 import Switch from '@/components/ui/Switch.vue'
 import ForwardRuleFormDialog from '@/components/forwarding/ForwardRuleFormDialog.vue'
-import { describeForward, ruleToSpec, type ForwardState, type PortForwarding } from '@/lib/portForwarding'
-import { startForward, stopForward } from '@/services/forward'
-import { acquireConnection, profileIdForSshId, releaseConnection } from '@/services/sshConnections'
+import { describeForward, type ForwardState, type PortForwarding } from '@/lib/portForwarding'
+import { profileIdForSshId } from '@/services/sshConnections'
+import { abandonRuleTunnel, isRuleReconnecting, reconnectingProfiles, startRuleTunnel, stopTunnel } from '@/services/tunnels'
 import { useConfigStore, type SshProfile } from '@/stores/config'
 import { useForwardingStore } from '@/stores/forwarding'
 import { useTabsStore } from '@/stores/tabs'
@@ -79,11 +79,10 @@ function toggleGroup (profileId: string): void {
     }
 }
 
-// ---- 启停（独立隧道：无既有连接时后台建连；停止后释放消费者） ----
-const tunnelConsumers = new Map<string, string>() // ruleId → profileId（释放 headless 连接用）
+// ---- 启停（隧道跑在档案的独立后台连接上；连接断开后由隧道保活服务自动重连） ----
 
 /**
- * @description 启动一条档案规则：清同规则残条目 → 获取连接（复用/headless）→ forward_start
+ * @description 启动一条档案规则：清同规则残条目 → 在档案的隧道连接上启动
  * @param profile 归属档案
  * @param rule 规则
  * @returns Promise<void>
@@ -92,69 +91,59 @@ const tunnelConsumers = new Map<string, string>() // ruleId → profileId（释�
 async function startRule (profile: SshProfile, rule: PortForwarding): Promise<void> {
     error.value = ''
     try {
-        const stale = stateForRule(profile, rule)
-        if (stale) {
-            await stopForward(stale.id).catch(() => {})
-        }
-        const sshId = await acquireConnection(profile.id, `tunnel:${rule.id}`)
-        tunnelConsumers.set(rule.id, profile.id)
-        await startForward(ruleToSpec(sshId, rule))
+        await startRuleTunnel(profile, rule)
     } catch (e) {
         error.value = String(e instanceof Error ? e.message : e)
     }
 }
 
 /**
- * @description 停止一条规则对应的运行态并释放连接消费者
+ * @description 规则行展示状态：运行中 / 重连中（隧道连接断开后等待恢复）/ 未运行
  * @param profile 归属档案
  * @param rule 规则
- * @param state 运行态
- * @returns Promise<void>
+ * @returns 'active' | 'reconnecting' | 'stopped'
  *
+ * @example ruleStatus(profile, rule) // 'reconnecting'
  */
-async function stopRule (profile: SshProfile, rule: PortForwarding, state: ForwardState): Promise<void> {
-    try {
-        await stopForward(state.id)
-    } catch {
-        // 已随会话清理：忽略，快照事件会同步
+function ruleStatus (profile: SshProfile, rule: PortForwarding): 'active' | 'reconnecting' | 'stopped' {
+    if (stateForRule(profile, rule)?.status === 'active') {
+        return 'active'
     }
-    releaseConnection(profile.id, `tunnel:${rule.id}`)
-    tunnelConsumers.delete(rule.id)
+    return isRuleReconnecting(rule.id) ? 'reconnecting' : 'stopped'
 }
 
 /**
- * @description 停止运行总览中的一条隧道（规则启动的顺带释放消费者；临时转发直接停）
+ * @description 停止一条规则：运行中直接停；等待重连（无运行态）则放弃重连
+ * @param profile 归属档案
+ * @param rule 规则
+ * @returns Promise<void>
+ *
+ */
+async function stopRule (profile: SshProfile, rule: PortForwarding): Promise<void> {
+    const state = stateForRule(profile, rule)
+    if (state) {
+        try {
+            await stopTunnel(state)
+        } catch {
+            // 已随后端清理：忽略，快照事件会同步
+        }
+    }
+    abandonRuleTunnel(rule.id)
+}
+
+/**
+ * @description 停止运行总览中的一条隧道（规则启动的与临时转发同路径；连接消费者由快照对账释放）
  * @param state 运行态
  * @returns Promise<void>
  *
  */
 async function stopState (state: ForwardState): Promise<void> {
     try {
-        await stopForward(state.id)
+        await stopTunnel(state)
     } catch {
         // 忽略：快照事件会同步
     }
-    if (state.ruleId) {
-        const profile = profileOf(state)
-        if (profile) {
-            releaseConnection(profile.id, `tunnel:${state.ruleId}`)
-            tunnelConsumers.delete(state.ruleId)
-        }
-    }
 }
-
-// 隧道从别处（窗格面板/会话断开级联）消失时释放消费者（WKWebView：setup 同步创建）
-watch(() => forwardingStore.version, () => {
-    // Map 迭代中删除当前条目是安全的（快照语义无需数组展开）
-    for (const [ruleId, profileId] of tunnelConsumers) {
-        const alive = forwardingStore.states.some(state =>
-            state.ruleId === ruleId && profileIdForSshId(state.sshId) === profileId)
-        if (!alive) {
-            releaseConnection(profileId, `tunnel:${ruleId}`)
-            tunnelConsumers.delete(ruleId)
-        }
-    }
-})
 
 // ---- 规则编辑（共享表单；直改档案对象，config store watch 持久化） ----
 const sshProfiles = computed(() => config.store.profiles.filter((p): p is SshProfile => p.type === 'ssh'))
@@ -294,10 +283,19 @@ function removeRule (): void {
                             </div>
                             <span
                                 class="row-status"
-                                :class="{ active: stateForRule(profile, rule)?.status === 'active' }"
-                                :title="stateForRule(profile, rule)?.status === 'active' ? describeForward(stateForRule(profile, rule)!) : ''"
+                                :class="{
+                                    active: ruleStatus(profile, rule) === 'active',
+                                    reconnecting: ruleStatus(profile, rule) === 'reconnecting',
+                                }"
+                                :title="ruleStatus(profile, rule) === 'active'
+                                    ? describeForward(stateForRule(profile, rule)!)
+                                    : ruleStatus(profile, rule) === 'reconnecting'
+                                        ? t('forward.reconnectingAttempt', { attempt: reconnectingProfiles[profile.id] ?? 0 })
+                                        : ''"
                             >
-                                {{ stateForRule(profile, rule)?.status === 'active' ? t('forward.statusActive') : t('forward.statusStopped') }}
+                                {{ ruleStatus(profile, rule) === 'active'
+                                    ? t('forward.statusActive')
+                                    : ruleStatus(profile, rule) === 'reconnecting' ? t('forward.statusReconnecting') : t('forward.statusStopped') }}
                             </span>
                             <Switch
                                 :model-value="rule.autoStart"
@@ -305,9 +303,9 @@ function removeRule (): void {
                                 @update:model-value="value => toggleAutoStart(profile, rule, value)"
                             />
                             <Button
-                                v-if="stateForRule(profile, rule)?.status === 'active'"
+                                v-if="ruleStatus(profile, rule) !== 'stopped'"
                                 variant="ghost" size="icon" class="h-6 w-6" :title="t('forward.stop')"
-                                @click="void stopRule(profile, rule, stateForRule(profile, rule)!)"
+                                @click="void stopRule(profile, rule)"
                             >
                                 <Square :size="12" />
                             </Button>

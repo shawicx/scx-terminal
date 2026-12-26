@@ -5,6 +5,8 @@
 //! 模块拆分：session（ScxHandler 与 SshSession 通道操作）/ auth（认证策略链与前端挑战）/ commands
 //!（Tauri 命令薄包装）。注意：`#[tauri::command]` 生成的 `__tauri_command_name_*` 宏留在
 //! 定义模块，lib.rs 需按 `ssh::commands::xxx` 完整路径引用；前端 invoke 命令名不受影响。
+//! 失活断开：交互会话按全局策略（idle_timeout，前端经 ssh_set_idle_timeout 同步）判定
+//! 「无输入且无输出」超时后主动断开；headless 连接（SFTP 标签 / 隧道）不参与。
 
 mod auth;
 pub(crate) mod commands;
@@ -12,6 +14,8 @@ mod session;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+
+use crate::idle::IdleTimeout;
 
 use tokio::sync::oneshot;
 
@@ -69,6 +73,8 @@ pub struct SshManager {
     /// 认证进行中等待前端 kbd-interactive 应答的通道：每轮挑战 insert 一个条目，
     /// `ssh_respond_kbd` 应答时移除。Sender 发送 `None` = 用户取消
     pub(super) kbd_waiters: KbdWaiters,
+    /// SSH 终端会话失活断开策略（默认关闭；前端配置加载后与设置变更时同步）
+    pub(super) idle_timeout: Mutex<IdleTimeout>,
 }
 
 impl SshManager {
@@ -78,6 +84,11 @@ impl SshManager {
 
     pub(crate) fn session(&self, id: &str) -> Option<Arc<SshSession>> {
         self.sessions.lock().unwrap().get(id).cloned()
+    }
+
+    /// 当前失活策略快照（会话 watcher 每轮醒来读取，设置变更后无需重建任务）
+    pub(super) fn idle_timeout(&self) -> IdleTimeout {
+        *self.idle_timeout.lock().unwrap()
     }
 
     /// sessions map 的 Arc 克隆（monitor 采样任务在 spawn 内按 ssh_id 查会话）

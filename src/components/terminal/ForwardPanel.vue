@@ -1,17 +1,20 @@
 <!--
   @description SSH 窗格内的端口转发面板（右侧抽屉）：活动转发列表（临时转发 + 档案规则
-              启停）、添加临时转发内联表单。复用所属窗格已认证的 SSH 连接（三种转发
-              local/remote/dynamic 由 Rust forward.rs 承载）；会话断开后端级联停止并广播空快照。
+              启停）、添加临时转发内联表单。转发一律跑在档案的独立后台隧道连接上
+              （services/tunnels.ts：终端会话断开不影响转发），数据取全局转发运行态 store，
+              按规则 id / 归属连接过滤出本档案的条目。
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowRightLeft, BookmarkPlus, Play, Plus, Square, X } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import ForwardRuleFormDialog from '@/components/forwarding/ForwardRuleFormDialog.vue'
-import { listForwards, onForwardsChanged, startForward, stopForward } from '@/services/forward'
+import { stopTunnel, startRuleTunnel, startTempTunnel } from '@/services/tunnels'
+import { profileIdForSshId } from '@/services/sshConnections'
+import { useForwardingStore } from '@/stores/forwarding'
 import {
-    describeForward, ruleToSpec, sanitizeForwarding,
+    describeForward, sanitizeForwarding,
     type ForwardState, type PortForwarding,
 } from '@/lib/portForwarding'
 import { useTabsStore } from '@/stores/tabs'
@@ -31,16 +34,20 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const tabsStore = useTabsStore()
-const states = ref<ForwardState[]>([])
+const forwardingStore = useForwardingStore()
 const error = ref('')
-let unlisten: (() => void) | null = null
 
-/** 档案规则按 id 匹配运行态（autoStart 规则连接后已由 TerminalPane 自动启动） */
+/** 本档案的转发运行态：规则按 id 归属；临时转发按归属连接映射回档案 */
+const profileStates = computed<ForwardState[]>(() => forwardingStore.states.filter(state =>
+    (state.ruleId !== null && (props.profile.forwardings ?? []).some(rule => rule.id === state.ruleId))
+    || profileIdForSshId(state.sshId) === props.profile.id))
+
+/** 档案规则按 id 匹配运行态（autoStart 规则建连后已自动启动；临时转发不在此列） */
 const savedRules = computed<PortForwarding[]>(() => props.profile.forwardings ?? [])
 const ruleState = (ruleId: string): ForwardState | undefined =>
-    states.value.find(state => state.ruleId === ruleId)
+    profileStates.value.find(state => state.ruleId === ruleId)
 /** 临时转发（无规则 id 的运行态） */
-const tempStates = computed<ForwardState[]>(() => states.value.filter(state => state.ruleId === null))
+const tempStates = computed<ForwardState[]>(() => profileStates.value.filter(state => state.ruleId === null))
 
 /**
  * @description 规则行展示文案：运行中时用运行态的实际生效端口（listenPort=0 由
@@ -58,22 +65,6 @@ function describeRule (rule: PortForwarding): string {
 }
 
 /**
- * @description 初始化：全量拉取当前快照并订阅变化（快照全量同步，直接整体替换）
- * @returns Promise<void>
- *
- */
-async function init (): Promise<void> {
-    try {
-        states.value = await listForwards(props.sshId)
-    } catch (e) {
-        error.value = String(e instanceof Error ? e.message : e)
-    }
-    unlisten = await onForwardsChanged(props.sshId, snapshot => {
-        states.value = snapshot
-    })
-}
-
-/**
  * @description 停止一条转发（失败静默：条目可能已被后端清理）
  * @param state 运行态
  * @returns Promise<void>
@@ -81,26 +72,22 @@ async function init (): Promise<void> {
  */
 async function stopState (state: ForwardState): Promise<void> {
     try {
-        await stopForward(state.id)
+        await stopTunnel(state)
     } catch {
-        // 已随会话清理：忽略，快照事件会同步列表
+        // 已随后端清理：忽略，快照事件会同步列表
     }
 }
 
 /**
- * @description 启动一条档案规则（先清掉同规则的失效残条目再启动）
+ * @description 启动一条档案规则（独立隧道连接；先清掉同规则的失效残条目再启动）
  * @param rule 档案规则
  * @returns Promise<void>
  *
  */
 async function startRule (rule: PortForwarding): Promise<void> {
     error.value = ''
-    const stale = ruleState(rule.id)
-    if (stale) {
-        await stopState(stale)
-    }
     try {
-        await startForward(ruleToSpec(props.sshId, rule))
+        await startRuleTunnel(props.profile, rule)
     } catch (e) {
         error.value = String(e instanceof Error ? e.message : e)
     }
@@ -127,11 +114,11 @@ function saveStateAsRule (state: ForwardState): void {
     props.profile.forwardings = [...(props.profile.forwardings ?? []), rule]
 }
 
-// ---- 添加临时转发（共享规则表单；不落档案，随连接结束消失） ----
+// ---- 添加临时转发（共享规则表单；不落档案，独立隧道连接上运行） ----
 const addOpen = ref(false)
 
 /**
- * @description 提交临时转发表单：直接启动（ruleId=null）
+ * @description 提交临时转发表单：在档案的隧道连接上直接启动（ruleId=null）
  * @param rule 归一化后的规则
  * @returns Promise<void>
  *
@@ -139,7 +126,7 @@ const addOpen = ref(false)
 async function onAddSubmit (rule: PortForwarding): Promise<void> {
     error.value = ''
     try {
-        await startForward({ ...ruleToSpec(props.sshId, rule), ruleId: null })
+        await startTempTunnel(props.profile, rule)
     } catch (e) {
         error.value = String(e instanceof Error ? e.message : e)
     }
@@ -151,12 +138,6 @@ onMounted(() => {
     if (panelEl.value) {
         panelEnter(panelEl.value, { from: 'right', overshoot: true })
     }
-    void init()
-})
-
-onBeforeUnmount(() => {
-    unlisten?.()
-    unlisten = null
 })
 </script>
 
@@ -210,7 +191,7 @@ onBeforeUnmount(() => {
 
             <div class="forward-section">
                 <p class="forward-section-title">{{ t('forward.activeSection') }}</p>
-                <p v-if="states.length === 0" class="forward-hint">{{ t('forward.empty') }}</p>
+                <p v-if="profileStates.length === 0" class="forward-hint">{{ t('forward.empty') }}</p>
                 <div v-for="state in tempStates" :key="state.id" class="forward-row">
                     <span class="forward-badge" :class="state.kind">{{ state.kind === 'local' ? 'L' : state.kind === 'remote' ? 'R' : 'D' }}</span>
                     <div class="forward-row-main">

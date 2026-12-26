@@ -1,6 +1,7 @@
 <!--
-  @description 设置·终端页：字体/光标/交互/兼容性/输入建议五个分组卡片，
-              全部直写 config store.terminal（响应式 diff flush 持久化）。
+  @description 设置·终端页：字体/光标/交互/兼容性/输入建议/连接保活六个分组卡片，
+              全部直写 config store（响应式 diff flush 持久化）；连接保活（idle 分片）
+              修改后由 App.vue 实时同步给 Rust 侧执行。
 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
@@ -112,6 +113,27 @@ function newlineModel (key: 'inputNewlines' | 'outputNewlines') {
 
 const inputNewlinesModel = newlineModel('inputNewlines')
 const outputNewlinesModel = newlineModel('outputNewlines')
+
+/**
+ * @description 失活时长输入的双向绑定（分钟数）：非法/空输入归一为 0（等于关闭语义，
+ *              由提示文案说明开启时最小 1 分钟），不阻塞输入
+ * @param key 策略键（'ssh' | 'forward'）
+ * @returns WritableComputed<number, void> 以数字驱动的双向绑定
+ *
+ * @example idleMinutesModel('ssh').value = 30
+ */
+function idleMinutesModel (key: 'ssh' | 'forward') {
+    return computed({
+        get: () => store.idle[key].minutes,
+        set: (value: number | string) => {
+            const parsed = typeof value === 'number' ? Math.trunc(value) : Number.parseInt(value, 10)
+            store.idle[key].minutes = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+        },
+    })
+}
+
+const sshIdleMinutesModel = idleMinutesModel('ssh')
+const forwardIdleMinutesModel = idleMinutesModel('forward')
 </script>
 
 <template>
@@ -282,6 +304,31 @@ const outputNewlinesModel = newlineModel('outputNewlines')
                     {{ clearState === 'done' ? t('settings.clearHistoryDone') : clearState === 'pending' ? t('settings.clearing') : t('settings.clear') }}
                 </Button>
             </div>
+        </div>
+    </div>
+
+    <div class="settings-section">
+        <h3 class="settings-section-title">{{ t('settings.idleTitle') }}</h3>
+        <p class="settings-section-hint">{{ t('settings.idleHint') }}</p>
+        <div class="settings-card">
+            <div class="settings-card-row">
+                <Label>{{ t('settings.idleSsh') }}</Label>
+                <Switch v-model="store.idle.ssh.enabled" />
+            </div>
+            <div v-if="store.idle.ssh.enabled" class="settings-card-row">
+                <Label>{{ t('settings.idleMinutes') }}</Label>
+                <Input v-model="sshIdleMinutesModel" type="number" min="1" class="w-24" />
+            </div>
+            <p v-if="store.idle.ssh.enabled" class="hint">{{ t('settings.idleSshHint') }}</p>
+            <div class="settings-card-row">
+                <Label>{{ t('settings.idleForward') }}</Label>
+                <Switch v-model="store.idle.forward.enabled" />
+            </div>
+            <div v-if="store.idle.forward.enabled" class="settings-card-row">
+                <Label>{{ t('settings.idleMinutes') }}</Label>
+                <Input v-model="forwardIdleMinutesModel" type="number" min="1" class="w-24" />
+            </div>
+            <p v-if="store.idle.forward.enabled" class="hint">{{ t('settings.idleForwardHint') }}</p>
         </div>
     </div>
     </div>

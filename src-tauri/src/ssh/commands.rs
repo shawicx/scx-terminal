@@ -1,8 +1,10 @@
-//! @description SSH Tauri 命令：建连（含 PTY/shell/输出泵与 headless 断连 watcher）、
-//!              读写/尺寸/断开、背压确认、指纹与凭据挑战应答。
+//! @description SSH Tauri 命令：建连（含 PTY/shell/输出泵、headless 断连 watcher 与
+//!              交互会话失活 watcher）、读写/尺寸/断开、背压确认、指纹与凭据挑战应答、
+//!              失活断开策略同步。
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use russh::{client, ChannelMsg};
@@ -11,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::oneshot;
 
 use crate::forward::ForwardManager;
+use crate::idle::{idle_for, monotonic_millis, stamp_activity, IdleTimeout};
 use crate::pty::PtyDataQueue;
 use crate::secrets::SecretsState;
 
@@ -268,6 +271,8 @@ pub async fn ssh_connect(
         jumps: tokio::sync::Mutex::new(jump_handles),
         exited: Arc::new(AtomicBool::new(false)),
         queue: queue.clone(),
+        // 建连即视为一次活动：失活计时自会话建立起算
+        last_activity: AtomicU64::new(monotonic_millis()),
     });
     manager
         .sessions
@@ -304,11 +309,15 @@ pub async fn ssh_connect(
     }
 
     // 输出泵：channel 消息 → 背压队列 → 前端；EOF/Close 后发 exit 事件并自清理。
-    // exit 载荷区分原因：closed = 远端 shell 正常退出，lost = 通道消失（连接丢失）
+    // exit 载荷区分原因：closed = 远端 shell 正常退出，lost = 通道消失（连接丢失），
+    // idle = 失活 watcher 主动断开（见 run_idle_watch）
     {
         let app = app.clone();
         let id_for_event = id.clone();
         let sessions = manager.sessions.clone();
+        // 失活 watcher 与输出泵各持一份会话 Arc 与 AppHandle（输出泵的 async move 会带走原值）
+        let idle_app = app.clone();
+        let idle_session = session.clone();
         tauri::async_runtime::spawn(async move {
             let mut exit_reason = "closed";
             loop {
@@ -317,8 +326,15 @@ pub async fn ssh_connect(
                     None => break,
                 };
                 match message {
-                    Some(ChannelMsg::Data { data }) => session.queue.push(data.to_vec()),
-                    Some(ChannelMsg::ExtendedData { data, .. }) => session.queue.push(data.to_vec()),
+                    // 远端输出即活动：刷新失活计时
+                    Some(ChannelMsg::Data { data }) => {
+                        stamp_activity(&session.last_activity);
+                        session.queue.push(data.to_vec());
+                    }
+                    Some(ChannelMsg::ExtendedData { data, .. }) => {
+                        stamp_activity(&session.last_activity);
+                        session.queue.push(data.to_vec());
+                    }
                     Some(ChannelMsg::ExitStatus { .. }) => continue,
                     Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) => break,
                     None => {
@@ -328,9 +344,12 @@ pub async fn ssh_connect(
                     Some(_) => {}
                 }
             }
+            // 失活 watcher 已先行收尾（exit(idle) 已发、连接已断）：不再重复发 exit 与清理
+            if session.exited.swap(true, Ordering::AcqRel) {
+                return;
+            }
             // EOF：最后一段残缺序列在这里放行（存活期间绝不中途冲刷，见 pty.rs flush_partial）
             session.queue.flush_partial();
-            session.exited.store(true, Ordering::Release);
             let _ = app.emit(&format!("ssh:{id_for_event}:exit"), serde_json::json!(exit_reason));
             sessions.lock().unwrap().remove(&id_for_event);
             // 会话断开：级联停止该连接全部转发（-R 路由注销、监听/数据泵 abort、端口释放），
@@ -339,9 +358,99 @@ pub async fn ssh_connect(
                 .stop_all_for_ssh(&app, &id_for_event);
             session.disconnect_jumps().await;
         });
+
+        // 失活 watcher：按全局策略判定「无键盘输入且无远端输出」超时后主动断开
+        tauri::async_runtime::spawn(run_idle_watch(
+            idle_app,
+            manager.sessions.clone(),
+            idle_session,
+        ));
     }
 
     Ok(id)
+}
+
+/// 交互会话失活 watcher：按全局策略（ssh_set_idle_timeout 同步）等待到失活截止时刻后复核
+/// 空闲时长。策略关闭时慢轮询等待变更（设置页开关最迟一个轮询间隔内生效）；
+/// 输出泵先结束（远端退出 / 连接丢失 / 会话被 kill）时 watcher 在下一轮醒来后自行退出
+///
+/// # Arguments
+///
+/// * `app` - AppHandle（读取策略 / 事件发射）
+/// * `sessions` - SshManager 的会话表（收尾时移除本会话）
+/// * `session` - 被看护的交互会话
+///
+/// # Examples
+///
+/// `tauri::async_runtime::spawn(run_idle_watch(app, sessions, session))`
+async fn run_idle_watch(
+    app: AppHandle,
+    sessions: Arc<Mutex<HashMap<String, Arc<SshSession>>>>,
+    session: Arc<SshSession>,
+) {
+    loop {
+        let policy = app.state::<SshManager>().idle_timeout();
+        tokio::time::sleep(policy.wait_duration(idle_for(&session.last_activity))).await;
+        // 会话已由输出泵收尾：无事可做
+        if session.exited.load(Ordering::Acquire) {
+            return;
+        }
+        // 睡眠期间可能有新输入/输出，或策略已被关闭：醒来后按最新值复核
+        let policy = app.state::<SshManager>().idle_timeout();
+        if policy.is_idle(idle_for(&session.last_activity)) {
+            break;
+        }
+    }
+    disconnect_idle(&app, &sessions, &session).await;
+}
+
+/// 失活断开收尾：与输出泵的退出路径以 exited 标志互斥（先置位者负责收尾，另一方直接返回）。
+/// 发 exit(idle)（前端保留窗格与缓冲并提供重连）→ 移除会话 → 级联停止该连接全部转发 →
+/// 关 channel / 断连接（含跳板链）/ 停队列
+///
+/// # Arguments
+///
+/// * `app` - AppHandle（事件发射）
+/// * `sessions` - SshManager 的会话表
+/// * `session` - 失活会话
+///
+/// # Examples
+///
+/// `disconnect_idle(&app, &sessions, &session).await`
+async fn disconnect_idle(
+    app: &AppHandle,
+    sessions: &Arc<Mutex<HashMap<String, Arc<SshSession>>>>,
+    session: &Arc<SshSession>,
+) {
+    if session.exited.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let _ = app.emit(&format!("ssh:{}:exit", session.id), serde_json::json!("idle"));
+    sessions.lock().unwrap().remove(&session.id);
+    app.state::<ForwardManager>()
+        .stop_all_for_ssh(app, &session.id);
+    session.disconnect().await;
+}
+
+///
+/// @description 同步 SSH 终端会话的失活断开策略（前端配置加载后与设置变更时调用）：
+///              关闭 = 应用不主动断开空闲会话；开启 = 无键盘输入且无远端输出达指定分钟数后断开
+/// @param manager 全局 SSH 会话管理器
+/// @param enabled 是否开启
+/// @param minutes 失活时长（分钟，开启时至少 1）
+/// @returns Result<(), String>
+///
+/// @example `invoke('ssh_set_idle_timeout', { enabled: true, minutes: 30 })`
+///
+#[tauri::command]
+pub fn ssh_set_idle_timeout(
+    manager: State<'_, SshManager>,
+    enabled: bool,
+    minutes: u64,
+) -> Result<(), String> {
+    let policy = IdleTimeout::from_minutes(enabled, minutes)?;
+    *manager.idle_timeout.lock().unwrap() = policy;
+    Ok(())
 }
 
 /// 向远端 shell 写入（键盘输入/粘贴）
@@ -364,6 +473,8 @@ pub async fn ssh_write(manager: State<'_, SshManager>, id: String, data: Vec<u8>
     let Some(session) = manager.session(&id) else {
         return Err(format!("ssh {id} not found"));
     };
+    // 键盘输入 / 粘贴即活动：刷新失活计时
+    stamp_activity(&session.last_activity);
     let write = session.write.lock().await;
     if let Some(write) = write.as_ref() {
         write

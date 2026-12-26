@@ -1,7 +1,14 @@
-//! forward 单测（从原 forward.rs 外移）：参数校验、状态序列化、-R 路由表形状。
+//! forward 单测（从原 forward.rs 外移）：参数校验、状态序列化、-R 路由表形状、活动打点。
 
-use super::loops::validate_options;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::io::AsyncReadExt;
+
+use super::loops::{validate_options, StampingReader};
 use super::{ForwardKind, ForwardOptions, ForwardRegistry, ForwardState};
+use crate::idle::monotonic_millis;
 use tokio::sync::mpsc;
 
 fn sample_options(kind: ForwardKind) -> ForwardOptions {
@@ -101,4 +108,25 @@ fn registry_unregister_cleans_empty_ssh_bucket() {
     }
     registry.unregister("ssh-1", 200);
     assert!(registry.routes.lock().unwrap().get("ssh-1").is_none());
+}
+
+/// StampingReader：读到数据即刷新活动时间戳；EOF（0 字节）不打点
+#[tokio::test]
+async fn stamping_reader_refreshes_activity_on_data() {
+    // 先走一次时钟再等待：保证 before 非零（首调用可能正是时钟起点，返回 0）
+    let _ = monotonic_millis();
+    std::thread::sleep(Duration::from_millis(2));
+    let before = monotonic_millis();
+
+    let stamp = Arc::new(AtomicU64::new(0));
+    let mut reader = StampingReader::new(&b"hello"[..], stamp.clone());
+    let mut buf = [0u8; 5];
+    reader.read_exact(&mut buf).await.unwrap();
+    assert_eq!(&buf, b"hello");
+    assert!(stamp.load(Ordering::Relaxed) >= before);
+
+    // 已到 EOF：读取返回 0 字节，时间戳保持不变
+    let stamped = stamp.load(Ordering::Relaxed);
+    assert_eq!(reader.read(&mut buf).await.unwrap(), 0);
+    assert_eq!(stamp.load(Ordering::Relaxed), stamped);
 }

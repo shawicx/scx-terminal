@@ -31,6 +31,8 @@ import { setBackgroundFit, setBackgroundImageFile } from '@/services/backgroundI
 import { applyCustomCss } from '@/lib/customCss'
 import { startupAutoCheck } from '@/services/updater'
 import { initTabSessionSync, loadTabSession } from '@/services/tabSession'
+import { syncIdlePolicy } from '@/services/idlePolicy'
+import { initTunnels } from '@/services/tunnels'
 
 const store = useTabsStore()
 const config = useConfigStore()
@@ -81,6 +83,8 @@ onMounted(() => {
     bindHotkeys()
     void transfersStore.init()
     void forwardingStore.init()
+    // 隧道保活：转发运行态对账 + 隧道连接断线自动重连（全局常驻，不依赖隧道管理器标签是否打开）
+    void initTunnels()
     void monitorStore.init()
     void initMonitorEvents()
 
@@ -106,6 +110,9 @@ onBeforeUnmount(() => {
 
 // 自定义 CSS 修改即时生效
 watch(() => config.store.appearance.customCss, css => applyCustomCss(css))
+
+// 失活断开策略修改实时同步给 Rust 侧（开关关闭后已排队的失活断开随即失效）
+watch(() => config.store.idle, idle => syncIdlePolicy(idle), { deep: true })
 
 onBeforeUnmount(() => {
     document.removeEventListener('keydown', onKeydown)

@@ -2,7 +2,8 @@
  * @description SSH 连接注册表（纯逻辑）：按档案索引活跃 SSH 连接——终端窗格会话（register/
  *              unregister 登记）与后台 headless 连接（acquire/release 引用计数）。acquire
  *              优先复用窗格会话（SSH 多路复用），无则经注入的 connect 建 headless 连接；
- *              消费者归零后经注入的 disconnect 宽限关闭。IO 全部注入，便于单测。
+ *              reusePane=false 的消费者（隧道）跳过窗格复用——转发必须独立于终端会话的
+ *              生命周期。消费者归零后经注入的 disconnect 宽限关闭。IO 全部注入，便于单测。
  */
 
 /** 一条 headless 连接的登记信息（消费者集合 + 宽限关闭定时器） */
@@ -91,11 +92,14 @@ export class SshConnectionRegistry {
      *              否则复用/建立 headless 连接并登记消费者
      * @param profileId 档案 id
      * @param consumerId 消费者 id（SFTP 标签/隧道，release 对称使用）
+     * @param options reusePane=false 时不复用窗格会话（隧道用：转发独立于终端会话）
      * @returns Promise<string> sshId
      *
+     * @example await registry.acquire('p1', 'tunnel:rule-1', { reusePane: false }) // headless-1
+     *
      */
-    async acquire (profileId: string, consumerId: string): Promise<string> {
-        const pane = this.paneSshIdFor(profileId)
+    async acquire (profileId: string, consumerId: string, options: { reusePane?: boolean } = {}): Promise<string> {
+        const pane = options.reusePane === false ? null : this.paneSshIdFor(profileId)
         if (pane) {
             return pane
         }
@@ -157,21 +161,25 @@ export class SshConnectionRegistry {
     }
 
     /**
-     * @description headless 连接断开通知（exit 事件）：移除登记（宽限定时器一并清理）
+     * @description headless 连接断开通知（exit 事件）：移除登记（宽限定时器一并清理），
+     *              返回该连接上的全部消费者 id（隧道保活据此把这些消费者转入重连）
      * @param sshId 连接 id
-     * @returns void
+     * @returns string[] 被移除登记的消费者 id；无登记（已被宽限关闭）为空数组
+     *
+     * @example const consumers = registry.noteHeadlessDead(sshId)
      *
      */
-    noteHeadlessDead (sshId: string): void {
+    noteHeadlessDead (sshId: string): string[] {
         for (const [profileId, record] of this.headless) {
             if (record.sshId === sshId) {
                 if (record.closeTimer !== null) {
                     clearTimeout(record.closeTimer)
                 }
                 this.headless.delete(profileId)
-                return
+                return [...record.consumers]
             }
         }
+        return []
     }
 
     /**

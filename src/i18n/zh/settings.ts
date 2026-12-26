@@ -433,6 +433,13 @@ export const settings = {
         configFileErrSection: '分区 {key} 缺失或不是对象',
         configFileErrList: '实体集合 {key} 缺失或不是数组',
         configFileErrEntityId: '实体集合 {key} 中存在缺少有效身份键（id/name）的条目',
+        idleTitle: '连接保活',
+        idleHint: '失活断开策略由后端执行：SSH 会话按「无键盘输入且无远端输出」判定，端口转发按「无数据流量」判定。默认关闭，应用不主动断开。',
+        idleSsh: 'SSH 会话空闲断开',
+        idleSshHint: '开启后，SSH 会话无键盘输入且无远端输出超过设定时长即断开；终端窗格与缓冲保留，可手动重连。端口转发不受影响（独立隧道连接）。',
+        idleForward: '端口转发空闲停止',
+        idleForwardHint: '开启后，转发无数据流量超过设定时长即停止（释放本地端口）；关闭时隧道一直保活。',
+        idleMinutes: '失活时长（分钟）',
         hotkeysHint: '点击输入框并按下新的组合键即可修改绑定',
     },
 }

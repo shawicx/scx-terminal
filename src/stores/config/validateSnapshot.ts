@@ -13,7 +13,7 @@ export interface SnapshotIssue {
 }
 
 /** 设置分区键（值必须是对象） */
-const SECTION_KEYS = ['terminal', 'appearance', 'advanced', 'recents', 'monitor', 'files', 'workflowCtl', 'hotkeys'] as const
+const SECTION_KEYS = ['terminal', 'appearance', 'advanced', 'recents', 'monitor', 'files', 'workflowCtl', 'idle', 'hotkeys'] as const
 
 /** 实体集合键（值必须是数组）与各项身份键字段 */
 const LIST_KEYS: { key: string, idField: 'id' | 'name' }[] = [

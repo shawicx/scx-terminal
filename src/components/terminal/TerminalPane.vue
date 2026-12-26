@@ -21,7 +21,7 @@ import HostKeyDialog from '@/components/terminal/HostKeyDialog.vue'
 import CredentialDialog from '@/components/terminal/CredentialDialog.vue'
 import ForwardPanel from '@/components/terminal/ForwardPanel.vue'
 import SuggestionMenu from '@/components/terminal/SuggestionMenu.vue'
-import { startAutoForwardRules } from '@/services/forward'
+import { startAutoTunnels } from '@/services/tunnels'
 import { registerPaneSession, unregisterPaneSession, noteJumpChain } from '@/services/sshConnections'
 import { importShellHistoryForProfile } from '@/services/history'
 import { useTabsStore } from '@/stores/tabs'
@@ -403,22 +403,22 @@ async function start (): Promise<void> {
             if (kbdChallenge.value) {
                 resolveKbd(null)
             }
-            // 连接建立后启动档案 autoStart 转发（会话 id 此刻可用）
+            // 连接建立后启动档案 autoStart 转发（跑在档案的独立隧道连接上，与窗格会话解耦）
             if (session instanceof SshSession && session.sshSessionId) {
                 registeredSshId = session.sshSessionId
                 registerPaneSession(props.profile.id, session.sshSessionId)
                 noteJumpChain(props.profile.id, resolvedJumpHops)
-                void startAutoForwardRules(session.sshSessionId, props.profile)
+                void startAutoTunnels(props.profile)
             }
             // 连接丢失：保留窗格与缓冲显示重连覆盖层；注销注册表连接使
-            // SFTP 标签转后台连接（与 destroyed$ 分支同语义）
+            // SFTP 标签转后台连接（与 destroyed$ 分支同语义）。
+            // 转发不受影响：它们跑在独立的隧道连接上，由隧道保活服务自动重连
             if (session instanceof SshSession) {
                 session.disconnected$.subscribe(() => {
                     if (registeredSshId) {
                         unregisterPaneSession(props.profile.id, registeredSshId)
                         registeredSshId = null
                     }
-                    forwardOpen.value = false
                     sshDisconnected.value = true
                 })
             }
@@ -474,8 +474,9 @@ async function retryStart (): Promise<void> {
 
 /**
  * @description SSH 断线后手动重连（覆盖层按钮）：以原连接参数新建连接并保留终端
- *              滚动缓冲；成功后重挂连接注册表与档案 autoStart 转发，并按 xterm
- *              实际尺寸补一次 resize；失败保留覆盖层可再次尝试
+ *              滚动缓冲；成功后重挂连接注册表并按 xterm 实际尺寸补一次 resize
+ *              （autoStart 转发跑在独立隧道连接上，未随断线消失，无需重启）；
+ *              失败保留覆盖层可再次尝试
  * @returns Promise<void>
  *
  * @example 点击窗格断线覆盖层中的「重新连接」按钮
@@ -493,7 +494,6 @@ async function reconnectSsh (): Promise<void> {
             registeredSshId = session.sshSessionId
             registerPaneSession(props.profile.id, registeredSshId)
             noteJumpChain(props.profile.id, resolvedJumpHops)
-            void startAutoForwardRules(registeredSshId, props.profile)
             if (frontend) {
                 const { columns, rows } = frontend.getSize()
                 session.resize(columns, rows)

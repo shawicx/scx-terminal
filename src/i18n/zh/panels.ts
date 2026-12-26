@@ -98,6 +98,8 @@ export const panels = {
         rulesSection: '规则',
         statusActive: '运行中',
         statusStopped: '未运行',
+        statusReconnecting: '重连中',
+        reconnectingAttempt: '隧道连接已断开，正在重连（第 {attempt} 次尝试）',
         noRules: '暂无转发规则——在上方选择档案后添加，或在档案编辑器中配置',
         noSshProfiles: '尚无 SSH 档案——先在设置中创建',
         unknownProfile: '未知主机',

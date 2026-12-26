@@ -167,6 +167,25 @@
     background: var(--color-primary);
 }
 
+/* 重连中（隧道连接断开后等待恢复）：琥珀色呼吸点与运行态的常亮绿点区分 */
+.row-status.reconnecting {
+    color: color-mix(in oklch, var(--color-primary) 55%, var(--color-foreground));
+}
+
+.row-status.reconnecting::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in oklch, var(--color-primary) 55%, var(--color-foreground));
+    animation: row-reconnect-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes row-reconnect-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+}
+
 .confirm-text {
     margin: 0;
     font-family: var(--font-mono);

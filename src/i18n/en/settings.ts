@@ -433,6 +433,13 @@ export const settings = {
         configFileErrSection: 'Section {key} is missing or is not an object',
         configFileErrList: 'Entity collection {key} is missing or is not an array',
         configFileErrEntityId: 'Entity collection {key} contains an item without a valid identity key (id/name)',
+        idleTitle: 'Connection keepalive',
+        idleHint: 'Idle-disconnect policies run in the backend: SSH sessions are judged by "no keyboard input and no remote output", port forwards by "no traffic". Off by default — the app never disconnects on its own.',
+        idleSsh: 'Disconnect idle SSH sessions',
+        idleSshHint: 'When enabled, an SSH session with no keyboard input and no remote output for the given time is disconnected; the pane and its buffer are kept for manual reconnect. Port forwards are unaffected (dedicated tunnel connections).',
+        idleForward: 'Stop idle port forwards',
+        idleForwardHint: 'When enabled, a forward with no traffic for the given time is stopped (local port released); when disabled, tunnels stay alive.',
+        idleMinutes: 'Idle timeout (minutes)',
         hotkeysHint: 'Click a field and press a new key combination to rebind',
     },
 }

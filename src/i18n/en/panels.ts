@@ -98,6 +98,8 @@ export const panels = {
         rulesSection: 'Rules',
         statusActive: 'Running',
         statusStopped: 'Stopped',
+        statusReconnecting: 'Reconnecting',
+        reconnectingAttempt: 'Tunnel connection lost; reconnecting (attempt {attempt})',
         noRules: 'No forwarding rules yet — pick a profile above to add one, or configure in the profile editor',
         noSshProfiles: 'No SSH profiles yet — create one in settings first',
         unknownProfile: 'Unknown host',

@@ -442,6 +442,18 @@ describe('recents section', () => {
         expect(computeOps(store, captureBaseline(store)).some(o => o.kind === 'settingsSection' && o.key === 'files')).toBe(false)
     })
 
+    it('computeOps 对 idle 变更产出 settingsSection 操作，默认关闭时快照形状稳定', () => {
+        const store = { ...defaultConfig(), idle: { ssh: { enabled: true, minutes: 10 }, forward: { enabled: false, minutes: 30 } } } as ConfigStore
+        const ops = computeOps(store, emptyBaseline())
+        const op = ops.find(o => o.kind === 'settingsSection' && o.key === 'idle')
+        expect(op).toBeDefined()
+        expect(op && op.kind === 'settingsSection' ? op.saved : '')
+            .toBe('{"forward":{"enabled":false,"minutes":30},"ssh":{"enabled":true,"minutes":10}}')
+        // 未变更时对自身基线 diff 不产操作
+        expect(computeOps(store, captureBaseline(store)).some(o => o.kind === 'settingsSection' && o.key === 'idle')).toBe(false)
+        expect(defaultConfig().idle).toEqual({ ssh: { enabled: false, minutes: 30 }, forward: { enabled: false, minutes: 30 } })
+    })
+
     it('upsertRecentEntry 更新已有条目时间戳且不修改入参', () => {
         const before = { a: 1, b: 2 }
         const after = upsertRecentEntry(before, 'a', 9)

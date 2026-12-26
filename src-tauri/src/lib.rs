@@ -5,6 +5,7 @@ mod fonts;
 mod forward;
 mod fsutil;
 mod history;
+mod idle;
 pub mod proc_cwd;
 mod pty;
 mod secrets;
@@ -97,6 +98,7 @@ pub fn run() {
             forward::forward_stop,
             forward::forward_list,
             forward::forward_list_all,
+            forward::forward_set_idle_timeout,
             fsutil::fs_list_dir,
             fsutil::fs_read_text_file,
             fsutil::fs_write_text_file,
@@ -184,6 +186,7 @@ pub fn run() {
             ssh::commands::ssh_ack_data,
             ssh::commands::ssh_confirm_host_key,
             ssh::commands::ssh_respond_kbd,
+            ssh::commands::ssh_set_idle_timeout,
             monitor::monitor_start,
             monitor::monitor_stop,
             debug_set_enabled,
